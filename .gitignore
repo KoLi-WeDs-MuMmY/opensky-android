@@ -48,8 +48,11 @@ Thumbs.db
 *.keystore
 *.keys
 
-# Secrets
-*.properties
+# Secrets (do NOT blanket-ignore *.properties: gradle.properties and
+# gradle/wrapper/gradle-wrapper.properties must be committed)
+secrets.properties
+!gradle.properties
+!gradle/wrapper/gradle-wrapper.properties
 
 # IntelliJ
 .idea/
