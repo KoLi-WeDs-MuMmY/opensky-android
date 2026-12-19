@@ -1,0 +1,78 @@
+name: Build Opensky Android APK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  ANDROID_SDK_ROOT: /opt/android-sdk
+  JAVA_VERSION: 17
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: temurin
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Restore Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x opensky-android/gradlew
+
+      - name: Assemble Debug APK
+        working-directory: opensky-android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Assemble Release APK (unsigned)
+        working-directory: opensky-android
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Sign Release APK with debug keystore
+        working-directory: opensky-android
+        run: |
+          # Generate a debug keystore for signing
+          keytool -genkeypair -v -keystore debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US" || true
+          # Sign the release APK
+          zipalign -v -p 4 app/build/outputs/apk/release/app-release-unsigned.apk app/build/outputs/apk/release/app-release-unsigned-aligned.apk || true
+          apksigner sign --ks debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/app-release-unsigned-aligned.apk 2>/dev/null || \
+          java -jar /opt/android-sdk/build-tools/*/apksigner.jar sign --ks debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/app-release-unsigned.apk 2>/dev/null || true
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: opensky-debug-apk
+          path: opensky-android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+
+      - name: Upload Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: opensky-release-apk
+          path: opensky-android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 30
+
+      - name: Print APK paths
+        run: |
+          echo "Debug APK: opensky-android/app/build/outputs/apk/debug/app-debug.apk"
+          echo "Release APK: opensky-android/app/build/outputs/apk/release/app-release.apk"

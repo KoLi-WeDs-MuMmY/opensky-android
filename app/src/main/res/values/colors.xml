@@ -1,0 +1,13 @@
+<resources>
+    <color name="opensky_primary">#6366F1</color>
+    <color name="opensky_primary_dark">#4F46E5</color>
+    <color name="opensky_accent">#22D3EE</color>
+    <color name="opensky_surface">#0B0C10</color>
+    <color name="opensky_surface_elevated">#11131A</color>
+    <color name="opensky_text">#FFFFFF</color>
+    <color name="opensky_text_muted">#94A3B8</color>
+    <color name="opensky_divider">#1E293B</color>
+    <color name="opensky_success">#22C55E</color>
+    <color name="opensky_warning">#F59E0B</color>
+    <color name="opensky_error">#EF4444</color>
+</resources>
