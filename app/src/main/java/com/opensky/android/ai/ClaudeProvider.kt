@@ -23,7 +23,7 @@ class ClaudeProvider : BaseAIProvider() {
     private var model = "claude-3-5-sonnet-20241022"
     private var baseUrl = "https://api.anthropic.com/v1"
 
-    override suspend fun configure(apiKey: String, baseUrl: String?, model: String) {
+    override fun configure(apiKey: String, baseUrl: String?, model: String) {
         this.apiKey = apiKey
         this.model = model
         this.baseUrl = baseUrl ?: "https://api.anthropic.com/v1"
@@ -59,14 +59,14 @@ class ClaudeProvider : BaseAIProvider() {
                     desktopTool.put("description", "Perform actions on Android screen")
                     val inputSchema = JSONObject()
                     inputSchema.put("type", "object")
-                    inputSchema.put("required", JSONArray().listOf("steps"))
+                    inputSchema.put("required", JSONArray(listOf("steps")))
                     val props = JSONObject()
                     val stepsSchema = JSONObject()
                     stepsSchema.put("type", "array")
                     stepsSchema.put("maxItems", 8)
                     val itemsSchema = JSONObject()
                     itemsSchema.put("type", "object")
-                    itemsSchema.put("required", JSONArray().listOf("action", "effect"))
+                    itemsSchema.put("required", JSONArray(listOf("action", "effect")))
                     val itemProps = JSONObject()
                     itemProps.put("action", JSONObject().put("type", "string"))
                     itemProps.put("effect", JSONObject().put("type", "string"))

@@ -24,7 +24,7 @@ class OpenAIProvider : BaseAIProvider() {
     private var model = "gpt-6.1-terra"
     private var baseUrl = "https://api.openai.com/v1"
 
-    override suspend fun configure(apiKey: String, baseUrl: String?, model: String) {
+    override fun configure(apiKey: String, baseUrl: String?, model: String) {
         this.apiKey = apiKey
         this.model = model
         this.baseUrl = baseUrl ?: "https://api.openai.com/v1"
@@ -63,7 +63,7 @@ class OpenAIProvider : BaseAIProvider() {
                     stepsSchema.put("maxItems", 8)
                     val itemsSchema = JSONObject()
                     itemsSchema.put("type", "object")
-                    itemsSchema.put("required", JSONArray().listOf("action", "effect"))
+                    itemsSchema.put("required", JSONArray(listOf("action", "effect")))
                     val itemProps = JSONObject()
                     itemProps.put("action", JSONObject().put("type", "string"))
                     itemProps.put("effect", JSONObject().put("type", "string"))

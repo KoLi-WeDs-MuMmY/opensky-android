@@ -1,7 +1,5 @@
 package com.opensky.android.command
 
-import com.opensky.android.ai.AIAction
-
 data class ParsedCommand(
     val action: String,
     val text: String = "",
@@ -118,7 +116,7 @@ object CommandParser {
             }
         }
 
-        val textLower = text
+        val textLower = input
         val openMatch = Regex("""^open (?:up )?(?:(?:my|the) )?([a-z ]+?)(?: (app|folder))?$""").find(textLower)
         if (openMatch != null) {
             val name = appName(openMatch.groupValues[1])
@@ -129,7 +127,7 @@ object CommandParser {
             }
         }
 
-        val shortcut = shortcut(text, platform)
+        val shortcut = shortcut(input, platform)
         if (shortcut != null) return shortcut
 
         val keyRegex = Regex("""^press ([\s\S]+)$""")

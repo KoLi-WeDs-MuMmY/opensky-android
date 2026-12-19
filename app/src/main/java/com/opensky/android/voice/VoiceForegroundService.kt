@@ -91,7 +91,7 @@ class VoiceForegroundService : Service() {
                 for (i in 0 until read) {
                     sum += buffer[i].toLong() * buffer[i].toLong()
                 }
-                val rms = Math.sqrt(sum / read).toInt()
+                val rms = Math.sqrt((sum / read).toDouble()).toInt()
                 if (rms > 1000) {
                     // Voice detected - in a real implementation, send to STT
                     // For now, just log

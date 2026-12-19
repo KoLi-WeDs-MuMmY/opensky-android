@@ -1,73 +1,62 @@
 package com.opensky.android.ai
 
 import android.content.Context
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.opensky.android.OpenskyApplication
-import org.json.JSONObject
+import com.opensky.android.settings.SettingsStore
+import kotlinx.coroutines.CoroutineScope
 
-class AIEngine(private val context: Context) {
+class AIEngine(context: Context) {
 
-    private val app: OpenskyApplication by lazy { context.applicationContext as OpenskyApplication }
+    @Suppress("unused")
+    private val app: OpenskyApplication = context.applicationContext as OpenskyApplication
 
-    private val providers = mutableMapOf<String, AIProvider>()
+    private val providers: Map<String, AIProvider> = listOf(
+        OpenRouterProvider(),
+        GeminiProvider(),
+        OpenAIProvider(),
+        GrokProvider(),
+        ClaudeProvider(),
+        CustomGatewayProvider(),
+    ).associateBy { it.id }
+
     private var currentProvider: AIProvider? = null
-    private var currentSettings: com.opensky.android.SettingsStore? = null
+    private var currentSettings: SettingsStore? = null
 
-    init {
-        providers["openrouter"] = OpenRouterProvider()
-        providers["gemini"] = GeminiProvider()
-        providers["openai"] = OpenAIProvider()
-        providers["grok"] = GrokProvider()
-        providers["claude"] = ClaudeProvider()
-        providers["custom"] = CustomGatewayProvider()
-    }
+    fun availableProviders(): Map<String, String> = providers.mapValues { it.value.name }
 
-    fun availableProviders(): Map<String, String> {
-        return providers.mapKeys { it.key } to providers.mapValues { it.value.name }
-    }
+    fun providerName(id: String): String = providers[id]?.name ?: id
 
-    fun providerName(id: String): String {
-        return providers[id]?.name ?: id
-    }
+    fun defaultModels(id: String): List<String> = providers[id]?.defaultModels ?: emptyList()
 
-    fun defaultModels(id: String): List<String> {
-        return providers[id]?.defaultModels ?: emptyList()
-    }
-
-    fun configure(settings: com.opensky.android.SettingsStore) {
+    fun configure(settings: SettingsStore) {
         currentSettings = settings
-        val provider = providers[settings.provider] ?: providers["openrouter"]!!
+        val provider = providers[settings.provider] ?: providers.getValue("openrouter")
         provider.configure(settings.apiKey, settings.baseUrl, settings.model)
         currentProvider = provider
     }
 
-    suspend fun request(
-        messages: List<AIMessage>,
-        scope: CoroutineScope
-    ): AIResponse {
-        val provider = currentProvider ?: return AIResponse.Error(message = "No AI provider configured")
+    suspend fun request(messages: List<AIMessage>, scope: CoroutineScope): AIResponse {
+        val provider = currentProvider
+            ?: return AIResponse.Error(message = "No AI provider configured")
         return provider.complete(
-            AIRequest(messages = messages, temperature = currentSettings?.temperature ?: 0.0, maxTokens = currentSettings?.maxTokens ?: 4096),
-            scope
+            AIRequest(
+                messages = messages,
+                temperature = currentSettings?.temperature ?: 0.0,
+                maxTokens = currentSettings?.maxTokens ?: 4096,
+            ),
+            scope,
         )
     }
 
     suspend fun listModels(providerId: String): List<String> {
-        val provider = providers[providerId]
-        val settings = currentSettings
-        if (provider == null || settings == null) return providers[providerId]?.defaultModels ?: emptyList()
+        val provider = providers[providerId] ?: return emptyList()
+        val settings = currentSettings ?: return provider.defaultModels
         return provider.listModels(settings.apiKey, settings.baseUrl)
     }
 
     suspend fun validateKey(providerId: String): Boolean {
-        val provider = providers[providerId]
-        val settings = currentSettings
-        if (provider == null || settings == null) return false
+        val provider = providers[providerId] ?: return false
+        val settings = currentSettings ?: return false
         return provider.validateKey(settings.apiKey, settings.baseUrl)
     }
 }

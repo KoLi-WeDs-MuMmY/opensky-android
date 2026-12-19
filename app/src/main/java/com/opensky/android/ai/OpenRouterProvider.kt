@@ -24,7 +24,7 @@ class OpenRouterProvider : BaseAIProvider() {
     private var apiKey = ""
     private var model = "openai/gpt-6.1-terra"
 
-    override suspend fun configure(apiKey: String, baseUrl: String?, model: String) {
+    override fun configure(apiKey: String, baseUrl: String?, model: String) {
         this.apiKey = apiKey
         this.model = model
     }
@@ -69,7 +69,7 @@ class OpenRouterProvider : BaseAIProvider() {
                     itemsSchema.put("required", itemRequired)
                     val itemProps = JSONObject()
                     itemProps.put("action", JSONObject().put("type", "string"))
-                    itemProps.put("effect", JSONObject().put("type", "string").put("enum", JSONArray().listOf("none", "pay", "delete", "send", "move", "run", "agree")))
+                    itemProps.put("effect", JSONObject().put("type", "string").put("enum", JSONArray(listOf("none", "pay", "delete", "send", "move", "run", "agree"))))
                     itemProps.put("text", JSONObject().put("type", "string"))
                     itemProps.put("x", JSONObject().put("type", "integer"))
                     itemProps.put("y", JSONObject().put("type", "integer"))

@@ -1,204 +1,186 @@
-package com.opensky.android
+package com.opensky.android.ui
 
-import android.app.Activity
-import android.app.AlertDialog
+import android.Manifest
 import android.content.Intent
-import android.net.Uri
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
-import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.Border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.drawscope.drawShadow
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.softwareKeyboardController
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.lifecycleScope
+import com.opensky.android.OpenskyApplication
 import com.opensky.android.accessibility.OpenskyAccessibilityService
-import com.opensky.android.ai.AIEngine
 import com.opensky.android.ai.AIResponse
+import com.opensky.android.ai.AIToolStep
+import com.opensky.android.ai.AIEngine
+import com.opensky.android.ai.AIMessage
 import com.opensky.android.command.CommandParser
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import com.opensky.android.command.ParsedCommand
 import com.opensky.android.voice.VoiceController
-import org.json.JSONObject
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 class BarScreenActivity : ComponentActivity() {
 
     private val app: OpenskyApplication by lazy { application as OpenskyApplication }
-    private val aiEngine = AIEngine(applicationContext)
-    private val voiceController = VoiceController(applicationContext)
-    private var textValue = ""
-    private var isProcessing = false
-    private var isListening = false
+    private val aiEngine by lazy { AIEngine(applicationContext) }
+    private val voiceController by lazy { VoiceController(applicationContext) }
+
+    private var isProcessing by mutableStateOf(false)
+    private var isListening by mutableStateOf(false)
+    private var reply by mutableStateOf("")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(
-            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-                WindowManager.LayoutParams.FLAG_FULLSCREEN
-        )
         setContent {
             OpenskyTheme {
                 BarUI(
-                    onSend = { text ->
-                        textValue = text
-                        processRequest(text)
-                    },
-                    onListen = {
-                        toggleListening()
-                    },
-                    onStop = {
-                        voiceController.stopListening()
-                        isListening = false
-                    },
-                    onSettings = {
-                        val intent = Intent(this@BarScreenActivity, com.opensky.android.ui.SettingsScreen::class.java)
-                        startActivity(intent)
-                    },
-                    onAccessibilityNeeded = {
-                        requestAccessibility()
-                    },
-                    onMicrophoneNeeded = {
-                        requestMicrophone()
-                    },
                     isProcessing = isProcessing,
                     isListening = isListening,
-                    onProcessingChange = { isProcessing = it },
-                    onListeningChange = { isListening = it },
+                    reply = reply,
+                    onSend = { text -> processRequest(text) },
+                    onListen = { toggleListening() },
+                    onSettings = {
+                        startActivity(Intent(this@BarScreenActivity, SettingsScreen::class.java))
+                    },
                 )
             }
         }
     }
 
     private fun processRequest(text: String) {
-        val scope = CoroutineScope(Dispatchers.Main)
-        scope.launch {
-            // 1. Try local command parsing
-            val parsed = CommandParser.parse(text, language = "en", platform = "android")
-            if (parsed.action != "ask") {
-                executeLocal(parsed)
-                return@launch
-            }
-
-            // 2. Otherwise, capture screen and ask AI
-            val screenText = com.opensky.android.accessibility.OpenskyAccessibilityService.instance
-                ?.captureScreenText() ?: ""
-
-            val messages = listOf(
-                com.opensky.android.ai.AIMessage("system", """You are Opensky, an AI agent for Android. You control apps by producing desktop tool calls.
-Available actions: open (app name), click, type (text), scroll (dy), press (key combo), label (text at x,y), record (seconds).
-Coordinates are 0-1000. Effects: none, pay, delete, send, move, run, agree (ask user first).
-Screen text: $screenText"""),
-                com.opensky.android.ai.AIMessage("user", text)
-            )
-
-            val response = aiEngine.request(messages, scope)
-            when (response) {
-                is AIResponse.Action -> executeAISteps(response.steps)
-                is AIResponse.Text -> showReply(response.text)
-                is AIResponse.Error -> showError(response.message)
+        if (text.isBlank() || isProcessing) return
+        isProcessing = true
+        reply = ""
+        lifecycleScope.launch {
+            try {
+                val parsed = CommandParser.parse(text, language = "en", platform = "android")
+                if (parsed.action != "ask") {
+                    executeLocal(parsed)
+                    return@launch
+                }
+                val settings = app.settings.settingsFlow().first()
+                aiEngine.configure(settings)
+                val screenText = OpenskyAccessibilityService.instance?.captureScreenText().orEmpty()
+                val messages = listOf(
+                    AIMessage(
+                        "system",
+                        """
+                        You are Opensky, an AI agent for Android. You control apps by producing desktop tool calls.
+                        Available actions: open (app name), click, type (text), scroll (dy), press (key combo), label (text at x,y), record (seconds).
+                        Coordinates are 0-1000. Effects: none, pay, delete, send, move, run, agree (ask user first).
+                        Screen text:
+                        $screenText
+                        """.trimIndent(),
+                    ),
+                    AIMessage("user", text),
+                )
+                when (val response = aiEngine.request(messages, lifecycleScope)) {
+                    is AIResponse.Action -> executeAISteps(response.steps)
+                    is AIResponse.Text -> reply = response.text
+                    is AIResponse.Error -> reply = response.message
+                }
+            } catch (e: Exception) {
+                reply = e.message ?: "Something went wrong"
+            } finally {
+                isProcessing = false
             }
         }
     }
 
-    private fun executeLocal(parsed: com.opensky.android.command.ParsedCommand) {
-        val scope = CoroutineScope(Dispatchers.Main)
-        scope.launch {
-            val accessibility = OpenskyAccessibilityService.instance
-            when (parsed.action) {
+    private fun executeLocal(parsed: ParsedCommand) {
+        val accessibility = OpenskyAccessibilityService.instance
+        when (parsed.action) {
+            "open" -> {
+                reply = when {
+                    accessibility == null -> "Accessibility service not enabled"
+                    accessibility.openApp(parsed.text) -> "Opened ${parsed.text}"
+                    accessibility.openUrl("https://${parsed.text}.com") -> "Opened ${parsed.text} in browser"
+                    else -> "Could not open ${parsed.text}"
+                }
+            }
+            "type" -> {
+                reply = if (accessibility?.typeIntoFocused(parsed.text) == true) {
+                    "Typed: ${parsed.text}"
+                } else {
+                    "No editable field focused. Tap a text field first, then type again."
+                }
+            }
+            else -> reply = "Command: ${parsed.action} ${parsed.text}".trim()
+        }
+    }
+
+    private suspend fun executeAISteps(steps: List<AIToolStep>) {
+        val accessibility = OpenskyAccessibilityService.instance
+        if (accessibility == null) {
+            reply = "Accessibility service not enabled"
+            return
+        }
+        val metrics = resources.displayMetrics
+        val width = metrics.widthPixels.toFloat()
+        val height = metrics.heightPixels.toFloat()
+        val log = StringBuilder()
+        for (step in steps) {
+            when (step.action) {
                 "open" -> {
-                    if (accessibility != null) {
-                        val opened = accessibility.openApp(parsed.text)
-                        if (!opened) {
-                            // Try as URL
-                            accessibility.openUrl("https://${parsed.text}.com")
-                        }
-                        showReply("Opened ${parsed.text}")
-                    } else {
-                        showError("Accessibility service not enabled")
-                    }
+                    val name = step.text.orEmpty()
+                    if (accessibility.openApp(name)) log.append("Opened $name\n")
+                    else if (accessibility.openUrl("https://$name.com")) log.append("Opened $name in browser\n")
+                    else log.append("Could not open $name\n")
                 }
                 "click" -> {
-                    // Click at center of screen or last known position
-                    showReply("Click - please specify what to click")
+                    val x = (step.x ?: 500) / 1000f * width
+                    val y = (step.y ?: 500) / 1000f * height
+                    accessibility.clickAt(x, y)
+                    log.append("Clicked\n")
+                }
+                "scroll" -> {
+                    accessibility.scrollAt(width / 2f, height / 2f, step.dy ?: 0)
+                    log.append("Scrolled\n")
                 }
                 "type" -> {
-                    showReply("Type: ${parsed.text}")
+                    val text = step.text.orEmpty()
+                    if (accessibility.typeIntoFocused(text)) log.append("Typed: $text\n")
+                    else log.append("No editable field focused\n")
                 }
-                else -> showReply("Command: ${parsed.action}")
+                else -> log.append("${step.action} ${step.text.orEmpty()}\n")
             }
-        }
-    }
-
-    private fun executeAISteps(steps: List<com.opensky.android.ai.AIToolStep>) {
-        val scope = CoroutineScope(Dispatchers.Main)
-        scope.launch {
-            val accessibility = OpenskyAccessibilityService.instance
-            if (accessibility == null) {
-                showError("Accessibility service not enabled")
-                return@launch
-            }
-
-            for (step in steps) {
-                when (step.action) {
-                    "open" -> {
-                        val appName = step.text ?: ""
-                        if (accessibility.openApp(appName)) {
-                            showReply("Opened $appName")
-                        } else {
-                            accessibility.openUrl("https://$appName.com")
-                        }
-                    }
-                    "click" -> {
-                        val x = step.x ?: 500
-                        val y = step.y ?: 500
-                        accessibility.clickAt(x.toFloat(), y.toFloat())
-                    }
-                    "type" -> {
-                        showReply("Type: ${step.text ?: ""}")
-                    }
-                    "scroll" -> {
-                        val dy = step.dy ?: 0
-                        accessibility.scrollAt(500f, 500f, dy)
-                    }
-                    "press" -> {
-                        showReply("Press: ${step.text ?: ""}")
-                    }
-                    "label" -> {
-                        showReply("Label: ${step.text ?: ""}")
-                    }
-                    "record" -> {
-                        showReply("Record: ${step.seconds ?: 0}s")
-                    }
-                }
-                // Small delay between steps
-                withContext(Dispatchers.Main) {
-                    kotlinx.coroutines.delay(300)
-                }
-            }
+            kotlinx.coroutines.delay(300)
+            reply = log.toString().trim()
         }
     }
 
@@ -206,157 +188,147 @@ Screen text: $screenText"""),
         if (isListening) {
             voiceController.stopListening()
             isListening = false
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MICROPHONE)
+            return
+        }
+        val started = voiceController.startListening(
+            language = "en-US",
+            onResult = { result ->
+                isListening = false
+                voiceController.stopListening()
+                processRequest(result)
+            },
+            onError = { error ->
+                isListening = false
+                reply = error
+            },
+        )
+        if (started) {
+            isListening = true
         } else {
-            val granted = android.content.pm.PackageManager.PERMISSION_GRANTED
-            val perm = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
-            if (perm != granted) {
-                requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 1002)
-                return
-            }
-            val started = voiceController.startListening(
-                language = "en-US",
-                onResult = { result ->
-                    isListening = false
-                    voiceController.stopListening()
-                    processRequest(result)
-                },
-                onError = { error ->
-                    isListening = false
-                    showError(error)
-                }
-            )
-            if (started) {
-                isListening = true
-            } else {
-                showError("Speech recognition not available")
-            }
+            reply = "Speech recognition not available"
         }
     }
 
-    private fun showReply(text: String) {
-        runOnUiThread {
-            Toast.makeText(this, text, Toast.LENGTH_LONG).show()
-        }
+    private fun showToast(text: String) {
+        Toast.makeText(this, text, Toast.LENGTH_LONG).show()
     }
 
-    private fun showError(text: String) {
-        runOnUiThread {
-            Toast.makeText(this, text, Toast.LENGTH_LONG).show()
-        }
-    }
-
+    @Suppress("unused")
     private fun requestAccessibility() {
-        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-        startActivity(intent)
+        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
 
-    private fun requestMicrophone() {
-        requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 1002)
+    private companion object {
+        const val REQUEST_MICROPHONE = 1002
     }
 }
 
 @Composable
 fun BarUI(
-    onSend: (String) -> Unit,
-    onListen: () -> Unit,
-    onStop: () -> Unit,
-    onSettings: () -> Unit,
-    onAccessibilityNeeded: () -> Unit,
-    onMicrophoneNeeded: () -> Unit,
     isProcessing: Boolean,
     isListening: Boolean,
-    onProcessingChange: (Boolean) -> Unit,
-    onListeningChange: (Boolean) -> Unit,
+    reply: String,
+    onSend: (String) -> Unit,
+    onListen: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     var text by remember { mutableStateOf("") }
+
+    fun submit() {
+        if (text.isNotBlank()) {
+            onSend(text)
+            text = ""
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0B0C10))
-            .padding(16.dp)
+            .background(MaterialTheme.colorScheme.background)
+            .padding(16.dp),
     ) {
-        // Status row
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            val statusColor = if (isListening) Color(0xFF22D3EE) else if (isProcessing) Color(0xFFF59E0B) else Color(0xFF94A3B8)
+            val statusColor = when {
+                isListening -> Color(0xFF22D3EE)
+                isProcessing -> Color(0xFFF59E0B)
+                else -> Color(0xFF94A3B8)
+            }
             Box(
                 modifier = Modifier
                     .size(8.dp)
                     .clip(CircleShape)
-                    .background(statusColor)
+                    .background(statusColor),
             )
             Text(
-                text = if (isListening) "Listening…" else if (isProcessing) "Working…" else "Ready",
-                style = TextStyle(
-                    color = Color(0xFF94A3B8),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium
-                ),
-                modifier = Modifier.padding(start = 8.dp)
+                text = when {
+                    isListening -> "Listening…"
+                    isProcessing -> "Working…"
+                    else -> "Ready"
+                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(start = 8.dp),
             )
         }
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Input field
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },
             label = { Text(text = "Type or say what you want…") },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp)
-                .background(Color(0xFF11131A))
                 .clip(RoundedCornerShape(12.dp)),
             singleLine = false,
             maxLines = 4,
-            keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Send),
-            keyboardActions = KeyboardActions(onEnter = {
-                if (text.isNotBlank()) {
-                    onSend(text)
-                    text = ""
-                }
-            })
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { submit() }),
         )
+
+        if (reply.isNotBlank()) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = reply,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+            )
+        }
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Action buttons
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilledButton(
-                onClick = { onListen() },
+            Button(
+                onClick = onListen,
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF6366F1)
-                )
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
             ) {
-                IconButtonContent(icon = "\u25A0", label = if (isListening) "Stop" else "Listen")
+                Text(text = if (isListening) "Stop" else "Listen")
             }
-
-            OutlinedButton(
-                onClick = { onSettings() },
-                modifier = Modifier.weight(1f)
+            Button(
+                onClick = { submit() },
+                modifier = Modifier.weight(1f),
+                enabled = text.isNotBlank() && !isProcessing,
             ) {
-                Text("Settings")
+                Text(text = "Send")
+            }
+            OutlinedButton(
+                onClick = onSettings,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(text = "Settings")
             }
         }
-    }
-}
-
-@Composable
-private fun IconButtonContent(icon: String, label: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(text = icon, style = TextStyle(fontSize = 16.sp))
-        Text(text = label, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium))
     }
 }

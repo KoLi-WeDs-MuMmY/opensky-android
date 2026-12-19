@@ -24,7 +24,7 @@ class GeminiProvider : BaseAIProvider() {
     private var model = "gemini-2.5-pro"
     private var baseUrl = "https://generativelanguage.googleapis.com/v1beta"
 
-    override suspend fun configure(apiKey: String, baseUrl: String?, model: String) {
+    override fun configure(apiKey: String, baseUrl: String?, model: String) {
         this.apiKey = apiKey
         this.model = model
         this.baseUrl = baseUrl ?: "https://generativelanguage.googleapis.com/v1beta"

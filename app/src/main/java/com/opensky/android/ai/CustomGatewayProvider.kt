@@ -5,12 +5,14 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import org.json.JSONObject
 import org.json.JSONArray
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 
 class CustomGatewayProvider : BaseAIProvider() {
     override val id = "custom"
     override val name = "Custom Gateway"
     override val requiresApiKey = false
-    override val defaultModels = emptyList()
+    override val defaultModels: List<String> = emptyList()
     override val supportsVision = true
     override val supportsLive = false
 
@@ -18,7 +20,7 @@ class CustomGatewayProvider : BaseAIProvider() {
     private var model = ""
     private var baseUrl = ""
 
-    override suspend fun configure(apiKey: String, baseUrl: String?, model: String) {
+    override fun configure(apiKey: String, baseUrl: String?, model: String) {
         this.apiKey = apiKey
         this.model = model
         this.baseUrl = baseUrl ?: ""
@@ -45,7 +47,7 @@ class CustomGatewayProvider : BaseAIProvider() {
 
                     val requestBuilder = okhttp3.Request.Builder()
                         .url(baseUrl)
-                        .post(okhttp3.RequestBody.create(jsonBody.toString(), okhttp3.MediaType.get("application/json")))
+                        .post(jsonBody.toString().toRequestBody("application/json".toMediaType()))
                     if (apiKey.isNotBlank()) {
                         requestBuilder.header("Authorization", "Bearer $apiKey")
                     }

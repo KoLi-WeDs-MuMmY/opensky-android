@@ -22,7 +22,7 @@ class GrokProvider : BaseAIProvider() {
     private var model = "grok-4"
     private var baseUrl = "https://api.x.ai/v1"
 
-    override suspend fun configure(apiKey: String, baseUrl: String?, model: String) {
+    override fun configure(apiKey: String, baseUrl: String?, model: String) {
         this.apiKey = apiKey
         this.model = model
         this.baseUrl = baseUrl ?: "https://api.x.ai/v1"
